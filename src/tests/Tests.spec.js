@@ -1,49 +1,63 @@
 import { htmlReport } from 'https://raw.githubusercontent.com/benc-uk/k6-reporter/latest/dist/bundle.js';
 import { textSummary } from 'https://jslib.k6.io/k6-summary/0.0.1/index.js';
 import http from 'k6/http';
-import { check } from 'k6';
+import { check, sleep } from 'k6';
 import { Trend, Rate } from 'k6/metrics';
 
-export const getContactsDuration = new Trend('get_contacts', true);
+export const getRatingsDuration = new Trend('get_ratings', true);
 export const RateContentOK = new Rate('content_OK');
 
 export const options = {
-  thresholds: {
-    http_req_failed: ['rate<0.30'],
-    get_contacts: ['p(99)<500'],
-    content_OK: ['rate>0.95']
+  scenarios: {
+    default: {
+      executor: 'ramping-vus',
+      startVUs: 7,
+      stages: [
+        { duration: '1m', target: 92 },
+        { duration: '1m30s', target: 92 },
+        { duration: '1m', target: 0 }
+      ],
+      gracefulRampDown: '0s',
+      gracefulStop: '0s'
+    }
   },
-  stages: [
-    { duration: '5s', target: 2 },
-    { duration: '5s', target: 6 }
-  ]
+
+  thresholds: {
+    get_ratings: ['p(90)<6800'],
+    http_req_failed: ['rate<0.25'],
+    content_OK: ['rate>0.95']
+  }
 };
 
 export function handleSummary(data) {
   return {
     './src/output/index.html': htmlReport(data),
-    stdout: textSummary(data, { indent: ' ', enableColors: true })
+    stdout: textSummary(data, {
+      indent: ' ',
+      enableColors: true
+    })
   };
 }
 
 export default function () {
-  const baseUrl = 'https://test.k6.io/';
+  const baseUrl = 'https://quickpizza.grafana.com/api/ratings';
 
   const params = {
     headers: {
-      'Content-Type': 'application/json'
+      'Content-Type': 'application/json',
+      Authorization: 'Token abcdef0123456789'
     }
   };
 
-  const OK = 200;
+  const res = http.get(baseUrl, params);
 
-  const res = http.get(`${baseUrl}`, params);
+  getRatingsDuration.add(res.timings.duration);
 
-  getContactsDuration.add(res.timings.duration);
-
-  RateContentOK.add(res.status === OK);
+  RateContentOK.add(res.status === 200);
 
   check(res, {
-    'GET Contacts - Status 200': () => res.status === OK
+    'GET Ratings - Status 200': () => res.status === 200
   });
+
+  sleep(1);
 }
